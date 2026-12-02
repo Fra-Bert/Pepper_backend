@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Select Course</title>
+  <style>
+    body { font-family: Arial, sans-serif; text-align: center; padding: 30px; background-color: #f7f9fb; color: #222; }
+    h1 { font-size: 28px; margin-bottom: 15px; color: #006666; }
+    .lang-select { margin-bottom: 25px; }
+    .lang-select label { margin-right: 10px; font-size: 18px; font-weight: bold; color: #333; }
+    select { font-size: 18px; padding: 6px 12px; border-radius: 8px; border: 2px solid #006666; background-color: #fff; color: #006666; font-weight: bold; }
+    #courses { margin-top: 15px; }
+    .btn { display: block; width: 90%; max-width: 350px; margin: 12px auto; padding: 14px; font-size: 20px; font-weight: bold; border-radius: 12px; background-color: #33a6a6; color: #fff; border: none; box-shadow: 0 4px 8px rgba(0,0,0,0.1); transition: transform 0.15s ease, background-color 0.3s ease; }
+    .btn:hover { background-color: #2a8c8c; transform: scale(1.04); }
+    .btn:active { background-color: #206666; transform: scale(0.97); }
+    #status { margin-top: 20px; font-size: 18px; font-weight: bold; color: #006600; }
+  </style>
+</head>
+<body>
+  <h1 id="page-title">Select a Course</h1>
+
+  <div class="lang-select">
+    <label for="lang">🌐 Language:</label>
+    <select id="lang">
+      <option value="en">English</option>
+      <option value="it">Italiano</option>
+    </select>
+  </div>
+
+  <div id="courses"></div>
+  <p id="status"></p>
+
+  <script>
+    // Session id from the URL (?sid=...), so that each robot client keeps its own lesson state.
+    // Falls back to the legacy shared id. Manual parsing: the Pepper tablet webview is old.
+    function queryParam(name) {
+      var parts = window.location.search.substring(1).split("&");
+      for (var i = 0; i < parts.length; i++) {
+        var kv = parts[i].split("=");
+        if (kv[0] === name) { return decodeURIComponent(kv[1] || ""); }
+      }
+      return "";
+    }
+    var SID = queryParam("sid") || "structured-session";
+
+    function t(key, lang) {
+      var dict = {
+        title: { en: "Select a Course", it: "Seleziona un corso" },
+        selected: { en: "✅ Course selected: ", it: "✅ Corso selezionato: " },
+        err_select: { en: "❌ Error selecting course", it: "❌ Errore nella selezione del corso" },
+        loading: { en: "Loading courses...", it: "Caricamento corsi..." },
+        load_err: { en: "Failed to load courses.", it: "Impossibile caricare i corsi." }
+      };
+      return (dict[key] && dict[key][lang]) || key;
+    }
+
+    function currentLang() {
+      var el = document.getElementById("lang");
+      return (el && el.value) || "en";
+    }
+
+    function setInitialLang() {
+      var fromUrl = queryParam("lang");
+      var saved = fromUrl || localStorage.getItem("lang");
+      if (saved === "en" || saved === "it") {
+        document.getElementById("lang").value = saved;
+      }
+    }
+
+    function renderButtons(courses) {
+      var container = document.getElementById("courses");
+      container.innerHTML = "";
+      courses.forEach(function (c) {
+        var btn = document.createElement("button");
+        btn.className = "btn";
+        btn.textContent = c.label;
+        btn.onclick = function () { selectCourse(c.id, c.label); };
+        container.appendChild(btn);
+      });
+    }
+
+    function loadCourses() {
+      var lang = currentLang();
+      document.getElementById("page-title").innerText = t("title", lang);
+      var container = document.getElementById("courses");
+      container.innerHTML = "<p>" + t("loading", lang) + "</p>";
+      var xhr = new XMLHttpRequest();
+      xhr.open("GET", "/api/structured/get_courses/?lang=" + lang, true);
+      xhr.onreadystatechange = function () {
+        if (xhr.readyState === 4) {
+          if (xhr.status === 200) {
+            try {
+              var data = JSON.parse(xhr.responseText);
+              renderButtons((data && data.courses) || []);
+            } catch (e) {
+              container.innerHTML = "<p>" + t("load_err", lang) + "</p>";
+            }
+          } else {
+            container.innerHTML = "<p>" + t("load_err", lang) + "</p>";
+          }
+        }
+      };
+      xhr.send();
+    }
+
+    function selectCourse(courseId, label) {
+      var lang = currentLang();
+      localStorage.setItem("lang", lang);
+      localStorage.setItem("course", courseId);
+
+      var xhr = new XMLHttpRequest();
+      xhr.open("POST", "/api/structured/set_course/", true);
+      xhr.setRequestHeader("Content-Type", "application/json");
+      xhr.onreadystatechange = function () {
+        if (xhr.readyState === 4) {
+          if (xhr.status === 200) {
+            document.getElementById("status").innerText = t("selected", lang) + (label || courseId.toUpperCase());
+            setTimeout(function () {
+              window.location.href = "/static/select_topic.html?course=" + courseId +
+                "&lang=" + lang + "&sid=" + encodeURIComponent(SID);
+            }, 1200);
+          } else {
+            document.getElementById("status").innerText = t("err_select", lang);
+          }
+        }
+      };
+      xhr.send(JSON.stringify({ course: courseId, session_id: SID }));
+    }
+
+    setInitialLang();
+    loadCourses();
+    document.getElementById("lang").addEventListener("change", function () {
+      localStorage.setItem("lang", currentLang());
+      loadCourses();
+    });
+  </script>
+</body>
+</html>

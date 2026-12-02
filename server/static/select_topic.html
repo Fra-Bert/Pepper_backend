@@ -1,0 +1,117 @@
+<!-- static/select_topic.html -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Select Topic</title>
+  <style>
+    body { font-family: "Arial", "Verdana", sans-serif; text-align: center; margin-top: 40px; background-color: #f7f7f7; color: #222; }
+    h1 { font-size: 26px; margin-bottom: 18px; font-weight: 600; color: #333; }
+    button { display: block; width: 75%; max-width: 320px; margin: 14px auto; padding: 14px; font-size: 20px; border-radius: 12px; background-color: #7bb4d6; color: #fff; border: 2px solid #5a9bbf; font-weight: 600; cursor: pointer; transition: background-color 0.2s ease, transform 0.1s ease; }
+    button:hover { background-color: #5a9bbf; transform: scale(1.03); }
+    #status { font-size: 18px; margin-top: 22px; color: #444; }
+  </style>
+</head>
+<body>
+  <button id="back-btn">⬅ Back</button>
+
+  <h1 id="title">Choose a topic</h1>
+  <div id="topic-buttons"></div>
+  <div id="status"></div>
+
+  <script>
+    (function () {
+      var search = window.location.search.substring(1);
+      var params = {};
+      search.split("&").forEach(function (part) {
+        if (!part) { return; }
+        var item = part.split("=");
+        params[item[0]] = decodeURIComponent(item[1] || "");
+      });
+
+      var lang = params["lang"] || "en";
+      var session_id = params["sid"] || "structured-session";
+
+      // Back keeps the session id and language (it used to drop them).
+      document.getElementById("back-btn").onclick = function () {
+        window.location.href = "/static/select_course.html?lang=" + lang + "&sid=" + encodeURIComponent(session_id);
+      };
+
+      document.getElementById("title").innerText = lang === "it" ? "Scegli un argomento" : "Choose a topic";
+
+      var statusBox = document.getElementById("status");
+      var topicContainer = document.getElementById("topic-buttons");
+
+      function loadTopics(course) {
+        statusBox.innerText = "📡 Loading topics...";
+        var xhr = new XMLHttpRequest();
+        xhr.open("GET", "/api/structured/get_topics/?course=" + course + "&lang=" + lang + "&sid=" + encodeURIComponent(session_id), true);
+        xhr.onreadystatechange = function () {
+          if (xhr.readyState === 4) {
+            if (xhr.status === 200) {
+              try {
+                var data = JSON.parse(xhr.responseText);
+                if (!data.topics || data.topics.length === 0) {
+                  topicContainer.innerHTML = "<p>No topics found.</p>";
+                  return;
+                }
+                for (var i = 0; i < data.topics.length; i++) {
+                  var topic = data.topics[i];
+                  var btn = document.createElement("button");
+                  btn.innerText = topic;
+                  (function (t) { btn.onclick = function () { selectTopic(t); }; })(topic);
+                  topicContainer.appendChild(btn);
+                }
+                statusBox.innerText = "✅ Topics loaded.";
+              } catch (e) {
+                statusBox.innerText = "❌ Failed to parse topic data.";
+              }
+            } else {
+              statusBox.innerText = "❌ Failed to load topics. Status: " + xhr.status;
+            }
+          }
+        };
+        xhr.send();
+      }
+
+      if (params["course"]) {
+        loadTopics(params["course"]);
+      } else {
+        var xhrCourse = new XMLHttpRequest();
+        xhrCourse.open("GET", "/api/structured/get_selected_course/?sid=" + encodeURIComponent(session_id), true);
+        xhrCourse.onreadystatechange = function () {
+          if (xhrCourse.readyState === 4 && xhrCourse.status === 200) {
+            try {
+              var data = JSON.parse(xhrCourse.responseText);
+              loadTopics(data.course || "math");
+            } catch (e) {
+              statusBox.innerText = "❌ Could not determine course.";
+            }
+          }
+        };
+        xhrCourse.send();
+      }
+
+      function selectTopic(topic) {
+        var xhr2 = new XMLHttpRequest();
+        xhr2.open("POST", "/api/structured/set_topic/", true);
+        xhr2.setRequestHeader("Content-Type", "application/json");
+        xhr2.onreadystatechange = function () {
+          if (xhr2.readyState === 4) {
+            if (xhr2.status === 200) {
+              statusBox.innerText = "✅ Topic selected: " + topic;
+              setTimeout(function () {
+                statusBox.innerText += " 🚀 Starting...";
+                window.location.href = "/static/chat.html?sid=" + encodeURIComponent(session_id);
+              }, 1500);
+            } else {
+              statusBox.innerText = "❌ Failed to select topic.";
+            }
+          }
+        };
+        xhr2.send(JSON.stringify({ topic: topic, session_id: session_id }));
+      }
+    })();
+  </script>
+</body>
+</html>
